@@ -40,6 +40,17 @@ Item {
         updateCounting();
         if (!counting) persist();
     }
+    function resumeTracking(focusedIdStr) {
+        const focused = Number(focusedIdStr);
+        if (focused > 0) root.focusedId = focused;
+        root.frozen = false;
+        root.transaction = "";
+        lease.stop();
+        Hyprland.refreshMonitors();
+        Hyprland.refreshWorkspaces();
+        elapsed.restartMs();
+        root.updateCounting();
+    }
     onLockedChanged: boundary()
 
     Process {
@@ -67,7 +78,7 @@ Item {
     Timer {
         interval: 2000
         repeat: true
-        running: root.ready
+        running: root.ready && !idle.isIdle
         triggeredOnStart: true
         onTriggered: {
             if (!lockStatus.running) {
@@ -128,8 +139,8 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    var snapshot = JSON.parse(text);
-                    var raw = null;
+                    const snapshot = JSON.parse(text);
+                    let raw = null;
                     try { raw = JSON.parse(stateFile.text()); } catch (_) {}
                     root.usageData = Model.restore(raw, snapshot.instance, snapshot.workspaces.map(function(w) { return w.id; }), Date.now());
                     snapshot.monitors.forEach(function(m) {
@@ -160,13 +171,13 @@ Item {
             root.settle(); root.frozen = true; root.transaction = token; root.updateCounting(); root.persist(); lease.restart();
             return JSON.stringify({state: root.usageData});
         }
-        function finish(token: string, mappingJson: string): string {
+        function finish(token: string, mappingJson: string, focusedIdStr: string): string {
             if (!root.frozen || token !== root.transaction) return "invalid transaction";
-            var mapping = JSON.parse(mappingJson);
+            const mapping = JSON.parse(mappingJson);
             Model.remap(root.usageData, mapping);
-            root.focusedId = Number(mapping[String(root.focusedId)] || root.focusedId);
-            root.persist(); lease.stop();
-            // Stay paused until the shell restart rebuilds its workspace model.
+            const nextFocused = Number(focusedIdStr) || Number(mapping[String(root.focusedId)] || root.focusedId);
+            root.persist();
+            root.resumeTracking(nextFocused);
             return root.error || "ok";
         }
         function cancel(token: string): string {
@@ -174,12 +185,23 @@ Item {
             root.settle(); root.frozen = false; root.transaction = ""; lease.stop(); root.updateCounting();
             return "ok";
         }
-        function restore(stateJson: string): string {
+        function restore(stateJson: string, focusedIdStr: string): string {
+            if (!root.lockStatusKnown) return root.lockStatusError;
             if (!root.frozen || root.locked) return "Recovery requires paused tracking and an unlocked screen.";
-            var restored = JSON.parse(stateJson);
+            const restored = JSON.parse(stateJson);
             if (restored.instance !== root.usageData.instance || restored.version !== 1) return "invalid state";
-            root.error = ""; root.usageData = restored; root.persist(); lease.stop();
+            root.error = "";
+            root.usageData = restored;
+            root.persist();
+            root.resumeTracking(focusedIdStr);
             return root.error || "ok";
+        }
+        function resume(focusedIdStr: string): string {
+            if (!root.lockStatusKnown) return root.lockStatusError;
+            if (!root.frozen || root.locked) return "Recovery requires paused tracking and an unlocked screen.";
+            root.error = "";
+            root.resumeTracking(focusedIdStr);
+            return "ok";
         }
     }
 }

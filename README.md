@@ -186,9 +186,9 @@ It first moves affected workspaces to unused temporary numbers, then assigns the
 final numbers. This lets workspaces swap places without colliding. After verifying
 window membership, it transfers the counters to the new numbers and saves them.
 
-A successful cleanup reloads the entire Omarchy shell so its stock workspace bar
-reflects the new IDs. The bar disappears briefly during that reload. If everything
-is already in order, no reload is needed.
+A successful cleanup refreshes Omarchy's workspace bar in place and resumes
+tracking immediately without restarting the Omarchy shell. If everything is
+already in order, nothing changes.
 
 If a move fails, Gardener attempts to restore the original numbering and counters.
 For an interrupted cleanup, run `gardener recover` before trying again. Recovery

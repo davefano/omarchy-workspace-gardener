@@ -52,10 +52,12 @@ process and checkpoints at most once per active minute, plus state boundaries.
 
 After cleanup, verify the bar's numbers, the focused window and `gardener stats`.
 If interrupted, `gardener recover` uses the local transaction journal to restore
-the prior numbering; it refuses to guess if window membership changed. A shell
-restart failure after a completed cleanup reports `omarchy restart shell` as the
-repair. Use `python3 install.py --uninstall` to disable and remove Gardener while
-retaining local usage/configuration. No network service or telemetry is involved.
+the prior numbering; it refuses to guess if window membership changed. Cleanup
+and recovery refresh the workspace bar in place (`Hyprland.refreshMonitors()`,
+`Hyprland.refreshWorkspaces()`, and `omarchy-shell -q omarchy.workspaces refresh`)
+without restarting `omarchy-shell`. Use `python3 install.py --uninstall` to
+disable and remove Gardener while retaining local usage/configuration. No
+network service or telemetry is involved.
 
 Monitor-scoped preview was checked on physical `DP-1` and `eDP-1` displays:
 only `DP-1` workspaces appeared, `eDP-1` workspace numbers were reserved, and

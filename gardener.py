@@ -155,28 +155,61 @@ def recover_positions(journal, clients):
     return positions
 
 
-def restart_shell():
-    run("omarchy", "restart", "shell", timeout=30)
+def focused_workspace_id():
+    for monitor in hypr("monitors"):
+        if monitor.get("focused"):
+            return monitor.get("activeWorkspace", {}).get("id", 0)
+    return 0
+
+
+def ensure_unlocked():
+    answer = run("omarchy-shell", "lock", "isLocked")
+    if answer == "true":
+        raise RuntimeError("The screen is locked.")
+    if answer != "false":
+        raise RuntimeError("Could not read the screen lock state. Check `omarchy-shell lock isLocked`.")
+
+
+def refresh_workspace_bar():
+    # Best-effort: Omarchy 4.5's Workspaces.qml refreshes on changeworkspaceid,
+    # and this clears cached layout glyphs without restarting omarchy-shell.
+    try:
+        subprocess.run(("omarchy-shell", "-q", "omarchy.workspaces", "refresh"), timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def notify(message, critical=False):
+    command = ["notify-send", "-u", "critical", "Gardener", message] if critical else ["notify-send", "Gardener", message]
+    try:
+        subprocess.run(command, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def restore_transaction(journal):
+    ensure_unlocked()
     if journal["instance"] != os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         # Nothing from the old compositor can be moved in this session.
+        result = ipc("resume", str(focused_workspace_id()))
+        if result != "ok":
+            raise RuntimeError(result)
         JOURNAL.unlink()
-        restart_shell()
+        refresh_workspace_bar()
         return
     positions = recover_positions(journal, hypr("clients"))
     relocate({old: old for old in positions}, positions, occupied=[w["id"] for w in hypr("workspaces")])
-    result = ipc("restore", json.dumps(journal["state"]))
+    result = ipc("restore", json.dumps(journal["state"]), str(focused_workspace_id()))
     if result != "ok":
         raise RuntimeError(result)
     JOURNAL.unlink()
-    restart_shell()
+    refresh_workspace_bar()
 
 
 def tidy():
     if JOURNAL.exists():
         raise RuntimeError("Previous cleanup was interrupted. Run gardener recover first.")
+    ensure_unlocked()
     token = uuid.uuid4().hex
     frozen = json.loads(ipc("freeze", token))
     if "error" in frozen:
@@ -201,7 +234,7 @@ def tidy():
         if actual != mapping:
             raise RuntimeError("Workspace membership did not match the cleanup plan.")
         # The shell is paused during all intermediate renumbers, so counters move once.
-        if ipc("finish", token, json.dumps(mapping)) != "ok":
+        if ipc("finish", token, json.dumps(mapping), str(focused_workspace_id())) != "ok":
             raise RuntimeError("Could not save usage under the new workspace numbers.")
         JOURNAL.unlink()
     except Exception:
@@ -213,11 +246,7 @@ def tidy():
         else:
             ipc("cancel", token)
         raise
-    # Do not roll back successful moves if only the shell restart fails.
-    try:
-        restart_shell()
-    except Exception as error:
-        raise RuntimeError(f"Workspaces organized, but the bar needs `omarchy restart shell`: {error}") from error
+    refresh_workspace_bar()
     return {"message": f"Organized {len(rows)} workspaces by today's focused time.", "workspaces": rows}
 
 
@@ -276,7 +305,11 @@ def main():
                     status = json.loads(ipc("status"))
                     if not status.get("frozen"):
                         raise RuntimeError("There is no interrupted cleanup to recover.")
-                    restart_shell()
+                    ensure_unlocked()
+                    resumed = ipc("resume", str(focused_workspace_id()))
+                    if resumed != "ok":
+                        raise RuntimeError(resumed)
+                    refresh_workspace_bar()
                     result = {"message": "Resumed tracking and refreshed the workspace bar."}
                 else:
                     restore_transaction(json.loads(JOURNAL.read_text()))
@@ -286,13 +319,13 @@ def main():
         message = format_report(result, args.command)
         print(json.dumps(result) if args.json else message)
         if args.notify:
-            run("notify-send", "Gardener", message, timeout=3)
+            notify(message)
         return 0
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as error:
         message = str(error)
         print(json.dumps({"error": message}) if args.json else f"Gardener: {message}", file=sys.stderr)
         if args.notify:
-            subprocess.run(["notify-send", "-u", "critical", "Gardener", message], timeout=3, check=False)
+            notify(message, critical=True)
         return 1
 
 
