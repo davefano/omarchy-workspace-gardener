@@ -16,8 +16,44 @@ def workspace(wid, monitor="eDP-1", **kw):
 
 
 class PlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(gardener, "STATE_DIR", Path(self.enterContext(tempfile.TemporaryDirectory())) / "gardener"))
+
     def state(self, scores):
         return {"day": dt.date.today().isoformat(), "seconds": scores}
+
+    def test_per_monitor_blocks_skip_guests_and_protected_slots(self):
+        path = gardener.STATE_DIR.parent / "monitors/workspaces"
+        path.parent.mkdir()
+        path.write_text("0\t\told\n1\teDP-1\tPanel\n2\tDP-1\tTV\n")
+        ws = [workspace(15), workspace(13), workspace(1), workspace(26, "DP-1")]
+        rows = plan(ws, self.state({"15": 100}), pinned=[11], blocks=gardener.monitor_blocks())
+        self.assertEqual([(r["from"], r["to"]) for r in rows], [(15, 12), (13, 13), (26, 21)])
+        with self.assertRaisesRegex(ValueError, "No Omarchy"):
+            plan(ws, self.state({}), blocks={})
+
+    def test_guest_reserves_slot_on_connected_home_display(self):
+        ws = [workspace(15), workspace(11, "DP-1")]
+        rows = plan(ws, self.state({"15": 50}), blocks={"eDP-1": 1, "DP-1": 0})
+        self.assertEqual([(r["from"], r["to"]) for r in rows], [(15, 12)])
+
+    def test_cleanup_preserves_merged_and_return_slots(self):
+        directory = gardener.STATE_DIR.parent / "monitors"
+        directory.mkdir()
+        (directory / "workspaces").write_text("0\tDP-1\tTV\n1\teDP-1\tPanel\n")
+        (directory / "workspaces-merged").write_text("11\t1\tTV\n")
+        ws = [workspace(11), workspace(15), workspace(6, "DP-1")]
+        with patch.object(gardener, "cleanup_config", return_value={}), patch.object(gardener, "hypr", return_value=[]):
+            rows = gardener.cleanup_plan(ws, self.state({}))
+        self.assertEqual([(r["from"], r["to"]) for r in rows], [(6, 2), (15, 12)])
+
+    def test_invalid_monitor_assignments_stop_cleanup(self):
+        path = gardener.STATE_DIR.parent / "monitors/workspaces"
+        path.parent.mkdir()
+        for data in ("broken", "0\tA\tPanel\n0\tB\tTV", "0\tA\tPanel\n1\tA\tTV"):
+            path.write_text(data)
+            with self.assertRaises(ValueError):
+                gardener.monitor_blocks()
 
     def test_ranks_usage_and_breaks_ties_by_original_number(self):
         rows = plan([workspace(i) for i in (13, 5, 12)], self.state({"12": 10800, "5": 5400, "13": 1200}))
@@ -118,6 +154,9 @@ class PlannerTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(gardener, "STATE_DIR", Path(self.enterContext(tempfile.TemporaryDirectory())) / "gardener"))
+
     def test_ensure_unlocked_checks_live_lock_state(self):
         with patch.object(gardener, "run", return_value="false"):
             gardener.ensure_unlocked()

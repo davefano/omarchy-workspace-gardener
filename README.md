@@ -13,15 +13,15 @@ background Python processes.
 
 ## Install
 
-Download `gardener-2026.10.20.0.tar.gz` from the
-[2026.10.20.0 release](https://github.com/davefano/omarchy-workspace-gardener/releases/tag/2026.10.20.0),
+Download `gardener-2026.12.30.0.tar.gz` from the
+[2026.12.30.0 release](https://github.com/davefano/omarchy-workspace-gardener/releases/tag/2026.12.30.0),
 extract it into a permanent location, and open a terminal in the extracted folder.
 The installer links to that folder, so keep it in place after installation.
 
 Alternatively, clone the release into your workspaces directory:
 
 ```sh
-git clone --branch 2026.10.20.0 https://github.com/davefano/omarchy-workspace-gardener.git
+git clone --branch 2026.12.30.0 https://github.com/davefano/omarchy-workspace-gardener.git
 cd omarchy-workspace-gardener
 ```
 
@@ -66,8 +66,7 @@ Press **Super+Space → Gardener** to open the native menu:
 3. **Choose Preview cleanup.** Review the proposed numbers. Each arrow reads
    `current workspace → proposed workspace`; `1 → 1` means that workspace stays put.
 4. **Choose Clean workspaces.** Gardener applies the ranking to whole workspaces,
-   keeps their windows together, and refreshes the shell. The bar briefly disappears
-   while the shell reloads. Your usage counters follow the new numbers.
+   keeps their windows together, and refreshes the workspace bar in place. Your usage counters follow the new numbers.
 
 Menu actions display their results in desktop notifications. For a report that
 stays visible, run the same commands in a terminal:
@@ -127,10 +126,15 @@ restart restores saved counters for surviving workspaces in the same session.
 
 When you choose **Clean workspaces**, Gardener sorts occupied, eligible numbered
 workspaces by today's focused time, highest first. Ties use the existing workspace
-number, lowest first. It assigns the lowest available numbers starting at 1,
-skipping protected slots.
+number, lowest first. On Omarchy with per-monitor workspaces, Gardener uses the lowest available
+slots within each display's block of ten. For example, the bar can show 1–5
+for Hyprland IDs 11–15. Pins and reports use Hyprland IDs. Visiting workspaces
+keep their IDs so they can return to their original display. Gardener also
+reserves both the temporary and original IDs Omarchy records for workspaces
+from disconnected displays.
 
-For example, with no protected slots:
+On older installations without monitor assignments, numbering starts at 1
+across all displays. Here is an example with no protected slots.
 
 | Workspace before cleanup | Today's focused time | Workspace after cleanup |
 | --- | --- | --- |
@@ -156,7 +160,7 @@ workspace selector rule cannot be handled safely, cleanup stops with an explanat
 
 ### Choose a cleanup monitor
 
-By default, cleanup ranks workspaces across all monitors. To organize only your
+By default, cleanup includes all monitors. To organize only your
 primary display, set its connector name in `~/.config/gardener/config.json`:
 
 ```json

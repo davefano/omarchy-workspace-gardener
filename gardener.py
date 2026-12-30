@@ -68,15 +68,45 @@ def cleanup_config():
     return config
 
 
+def monitor_blocks():
+    path = STATE_DIR.parent / "monitors/workspaces"
+    if not path.exists():
+        return None
+    blocks = {}
+    for line in path.read_text().splitlines():
+        number, connector, _ = line.split("\t", 2)
+        if connector:
+            if not number.isdecimal() or connector in blocks or int(number) in blocks.values():
+                raise ValueError(f"Invalid monitor assignments in {path}")
+            blocks[connector] = int(number)
+    return blocks
+
+
+def merged_slots():
+    # Omarchy uses these IDs to restore workspaces when a display reconnects.
+    path = STATE_DIR.parent / "monitors/workspaces-merged"
+    if not path.exists():
+        return set()
+    slots = set()
+    for line in path.read_text().splitlines():
+        current, original, _ = line.split("\t", 2)
+        slots.update((int(current), int(original)))
+    return slots
+
+
 def cleanup_plan(workspaces, state):
     config = cleanup_config()
     monitor = config.get("cleanup_monitor")
     if monitor is not None and not any(m["name"] == monitor for m in hypr("monitors")):
         raise ValueError(f"Cleanup monitor {monitor} is not connected. Update cleanup_monitor in {CONFIG}.")
-    return plan(workspaces, state, config.get("pinned", []), hypr("workspacerules"), monitor)
+    blocks = monitor_blocks()
+    pinned = set(config.get("pinned", []))
+    if blocks is not None:
+        pinned.update(merged_slots())
+    return plan(workspaces, state, pinned, hypr("workspacerules"), monitor, blocks)
 
 
-def plan(workspaces, state, pinned=(), rules=(), monitor=None):
+def plan(workspaces, state, pinned=(), rules=(), monitor=None, blocks=None):
     """Reserve named, persistent, empty and rule-bound slots, including absent pins."""
     reserved = set(pinned)
     for rule in rules:
@@ -94,17 +124,26 @@ def plan(workspaces, state, pinned=(), rules=(), monitor=None):
         if (monitor is not None and w["monitor"] != monitor) or w.get("ispersistent") or w["name"] != str(wid) or not w["windows"]:
             reserved.add(wid)
         else:
+            if blocks is not None:
+                if w["monitor"] not in blocks:
+                    raise ValueError(f"No Omarchy workspace block for {w['monitor']}. Try again after monitors settle.")
+                # Reserve guests before assigning any targets on their home display.
+                if (wid - 1) // 10 != blocks[w["monitor"]]:
+                    reserved.add(wid)
+                    continue
             candidates.append(w)
     scores = state.get("seconds", {}) if state.get("day") == dt.date.today().isoformat() else {}
     candidates = [w for w in candidates if w["id"] not in reserved]
     candidates.sort(key=lambda w: (-scores.get(str(w["id"]), 0), w["id"]))
-    rows, slot = [], 1
+    rows = []
     for w in candidates:
+        base = blocks[w["monitor"]] * 10 if blocks is not None else 0
+        slot = base + 1
         while slot in reserved:
             slot += 1
+        reserved.add(slot)
         rows.append({"from": w["id"], "to": slot, "seconds": scores.get(str(w["id"]), 0),
                      "windows": w["windows"], "monitor": w["monitor"]})
-        slot += 1
     return rows
 
 
